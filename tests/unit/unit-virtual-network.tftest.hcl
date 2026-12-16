@@ -86,7 +86,14 @@ run "valid_two_vnets" {
 }
 
 run "vnet_with_subnet_address_prefix" {
-  command = plan
+  command = apply
+
+  override_resource {
+    target = module.virtualnetwork[0].module.virtual_networks["primary"].azapi_resource.vnet
+    values = {
+      id = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/primary-rg/providers/Microsoft.Network/virtualNetworks/primary-vnet"
+    }
+  }
 
   variables {
     virtual_network_enabled = true
@@ -207,5 +214,52 @@ run "subnet_resource_ids_output" {
 
     random = random
     time   = time
+  }
+}
+
+run "mixed_known_and_unknown_subnet_address_prefixes" {
+  command = plan
+
+  variables {
+    virtual_network_enabled = true
+    virtual_networks = {
+      known = {
+        name                         = "known-vnet"
+        address_space                = ["10.0.0.0/24"]
+        resource_group_name_existing = "known-rg"
+        subnets = {
+          known = {
+            name             = "known-subnet"
+            address_prefixes = ["10.0.0.0/26"]
+          }
+        }
+      }
+      unknown = {
+        name                         = "unknown-vnet"
+        address_space                = ["10.0.1.0/24"]
+        resource_group_name_existing = "unknown-rg"
+        subnets = {
+          unknown = {
+            name = "unknown-subnet"
+            ipam_pools = [{
+              pool_id       = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/test-rg/providers/Microsoft.Network/networkManagers/test-nm/ipamPools/test-pool"
+              prefix_length = 26
+            }]
+          }
+        }
+      }
+    }
+  }
+
+  assert {
+    condition     = strcontains(file("${path.root}/locals.tf"), "try(module.virtualnetwork[0].subnet_address_prefixes, {})")
+    error_message = "The subnet address prefixes output must use try() instead of a conditional between an unknown module object and an empty map."
+  }
+
+  providers = {
+    terraform = terraform
+    azapi     = azapi
+    random    = random
+    time      = time
   }
 }
